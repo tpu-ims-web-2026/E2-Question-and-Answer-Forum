@@ -1,0 +1,21 @@
+-- Run only against a fresh disposable import. Assertions are reversed at the end.
+CREATE TEMPORARY TABLE assertion (case_name VARCHAR(90), ok TINYINT NOT NULL CHECK (ok=1));
+START TRANSACTION;
+INSERT INTO assertion VALUES ('demo: question 2 is unanswered', NOT EXISTS (SELECT 1 FROM answers WHERE question_id=2));
+UPDATE questions q JOIN answers a ON a.question_id=q.id AND a.id=1 SET q.accepted_answer_id=a.id WHERE q.id=1 AND q.user_id=1;
+INSERT INTO assertion VALUES ('owner can accept', (SELECT accepted_answer_id=1 FROM questions WHERE id=1));
+UPDATE questions q JOIN answers a ON a.question_id=q.id AND a.id=2 SET q.accepted_answer_id=a.id WHERE q.id=1 AND q.user_id=1;
+INSERT INTO assertion VALUES ('second answer replaces first', (SELECT accepted_answer_id=2 FROM questions WHERE id=1));
+UPDATE questions q JOIN answers a ON a.question_id=q.id AND a.id=1 SET q.accepted_answer_id=a.id WHERE q.id=1 AND q.user_id=2;
+INSERT INTO assertion VALUES ('other member changes nothing', ROW_COUNT()=0 AND (SELECT accepted_answer_id=2 FROM questions WHERE id=1));
+UPDATE questions q JOIN answers a ON a.question_id=q.id AND a.id=3 SET q.accepted_answer_id=a.id WHERE q.id=1 AND q.user_id=1;
+INSERT INTO assertion VALUES ('answer from different question rejected', ROW_COUNT()=0 AND (SELECT accepted_answer_id=2 FROM questions WHERE id=1));
+DELETE FROM answers WHERE id=2;
+INSERT INTO assertion VALUES ('removing accepted answer clears its pointer', (SELECT accepted_answer_id IS NULL FROM questions WHERE id=1));
+INSERT INTO answers(question_id,user_id,body) VALUES (2,2,'Test: first answer');
+INSERT INTO assertion VALUES ('answered question exits unanswered filter', NOT EXISTS (SELECT 1 FROM questions q WHERE q.id=2 AND NOT EXISTS (SELECT 1 FROM answers a WHERE a.question_id=q.id)));
+UPDATE questions SET accepted_answer_id=NULL WHERE id=3;
+DELETE FROM questions WHERE id=3;
+INSERT INTO assertion VALUES ('deleting question cascades to answers and bookmarks', NOT EXISTS (SELECT 1 FROM answers WHERE question_id=3) AND NOT EXISTS (SELECT 1 FROM bookmarks WHERE question_id=3));
+SELECT COUNT(*) AS passed_checks FROM assertion;
+ROLLBACK;
